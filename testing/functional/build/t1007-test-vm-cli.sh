@@ -675,7 +675,8 @@ test_expect_success 'an operator VM serves without a TPM and alone gets the key'
 	grep -q "VM_MODE=serve" "$WORK/target-make.out" &&
 	! grep -q "TEST_VM_OPERATOR_KEYS\|TEST_VM_ROLE\|TEST_VM_PRIVATE_DIR" \
 		"$WORK/target-make.out" &&
-	grep -Fq "[[ \"\$VM_ROLE\" != target ]] || start_swtpm" vm/run.sh &&
+	grep -A2 -F "if [[ \"\$VM_ROLE\" == target ]]; then" vm/run.sh |
+		grep -q start_swtpm &&
 	grep -q "mount_tag=shirudo-operator-keys" vm/run.sh &&
 	grep -q "the operator VM has a TPM" vm/guest.sh &&
 	grep -q "bindeb-pkg PKG_ROLES=operator" vm/guest.sh
@@ -771,7 +772,9 @@ test_expect_success 'VM bundle installs target units and interactive mode activa
 		vm/guest.sh
 '
 
-test_expect_success 'VM stop and cleanup use the VM runner paths' '
+test_expect_success 'VM start, stop and cleanup use the VM runner paths' '
+	grep -q "^vm-start:" ../testing/Makefile &&
+	grep -q "testing/vm/run.sh --start" ../testing/Makefile &&
 	grep -q "^vm-stop:" ../testing/Makefile &&
 	grep -q "testing/vm/run.sh --stop" ../testing/Makefile &&
 	grep -q "^vm-clean:" ../testing/Makefile &&
@@ -779,6 +782,51 @@ test_expect_success 'VM stop and cleanup use the VM runner paths' '
 	grep -q "VM_NAME=\"\$(VM_NAME)\"" ../testing/Makefile &&
 	grep -q "stop_pid_file" vm/run.sh &&
 	grep -q "removed VM state and logs" vm/run.sh
+'
+
+test_expect_success 'vm-start requires a named interactive VM with saved boot state' '
+	root="$WORK/start" &&
+	state="$root/vms/one" &&
+	mkdir -p "$state" &&
+	printf disk >"$state/rootfs.qcow2" &&
+	! VM_NAME= TEST_VM_WORK_DIR="$root" "$RUNNER" --start \
+		>"$WORK/start-unnamed.out" 2>&1 &&
+	grep -q "VM_NAME is required" "$WORK/start-unnamed.out" &&
+	! VM_NAME=one TEST_VM_WORK_DIR="$root" "$RUNNER" --start \
+		>"$WORK/start-unsaved.out" 2>&1 &&
+	grep -q "has no saved launch configuration" "$WORK/start-unsaved.out" &&
+	test "$(cat "$state/rootfs.qcow2")" = disk
+'
+
+test_expect_success 'vm-start refuses a VM that has not been stopped' '
+	root="$WORK/start-active" &&
+	state="$root/vms/one" &&
+	mkdir -p "$state" &&
+	printf "args\000" >"$state/qemu.args" &&
+	printf "checksum\n" >"$state/kernel.sha256" &&
+	printf "123\n" >"$state/qemu.pid" &&
+	! VM_NAME=one TEST_VM_WORK_DIR="$root" "$RUNNER" --start \
+		>"$WORK/start-active.out" 2>&1 &&
+	grep -q "vm-stop VM_NAME=one" "$WORK/start-active.out" &&
+	test "$(cat "$state/qemu.pid")" = 123
+'
+
+test_expect_success 'vm-start excludes another start of the same VM' '
+	root="$WORK/start-locked" &&
+	mkdir -p "$root/vms/one" "$root/vms/two" &&
+	for name in one two; do
+		printf "args\000" >"$root/vms/$name/qemu.args" &&
+		printf "checksum\n" >"$root/vms/$name/kernel.sha256" || exit 1
+	done &&
+	(
+		flock -n 9 &&
+		! VM_NAME=one TEST_VM_WORK_DIR="$root" "$RUNNER" --start \
+			9>&- >"$WORK/start-locked.out" 2>&1 &&
+		grep -q "already has a start in progress" "$WORK/start-locked.out" &&
+		! VM_NAME=two TEST_VM_WORK_DIR="$root" "$RUNNER" --start \
+			9>&- >"$WORK/start-other.out" 2>&1 &&
+		grep -q "has no saved TPM state" "$WORK/start-other.out"
+	) 9>"$root/vms/one/start.lock"
 '
 
 test_expect_success 'named vm-stop preserves the selected VM state' '

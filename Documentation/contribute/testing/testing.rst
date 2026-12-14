@@ -734,11 +734,33 @@ Boot an interactive VM
 
       # make -C testing vm-console VM_NAME=<name>
 
-5. Stop the VM and keep its state, or remove its state and logs:
+5. Stop the VM and keep its disk, TPM state and logs:
 
    .. code-block:: console
 
       # make -C testing vm-stop VM_NAME=<name>
+
+6. Boot the stopped interactive VM using its saved disk and TPM:
+
+   .. code-block:: console
+
+      # make -C testing vm-start VM_NAME=<name>
+
+   ``vm-start`` requires an explicit name and the launch configuration
+   saved by ``vm`` after the first successful boot. Keep the disk's backing
+   image, the original kernel and initrd, and the host bundle at the paths
+   used for the first boot. ``make -C testing clean`` removes the bundle.
+   The guest goes through a fresh boot and gets an available localhost SSH
+   port. A VM created before ``vm-start`` was added has no saved launch
+   configuration.
+
+   A second ``vm-start`` for the same VM fails while a start is in progress.
+   Wait for ``vm-start`` to finish before stopping or cleaning that VM.
+
+7. Remove the VM's state and logs:
+
+   .. code-block:: console
+
       # make -C testing vm-clean VM_NAME=<name>
 
    Without ``VM_NAME``, ``vm-clean`` stops every VM and removes the state

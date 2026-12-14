@@ -650,8 +650,11 @@ them.
       operator$ make -C testing vm-stop VM_NAME=quickstart
 
    The VM's disk, TPM state and logs stay under
-   ``build/test-vm/vms/quickstart``. A stopped VM does not boot again under
-   the same name.
+   ``build/test-vm/vms/quickstart``. To boot that disk and TPM again:
+
+   .. code-block:: console
+
+      operator$ make -C testing vm-start VM_NAME=quickstart
 
 3. Remove its state when you no longer need it:
 
