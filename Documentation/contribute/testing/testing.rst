@@ -740,6 +740,18 @@ Boot an interactive VM
 
       # make -C testing vm-stop VM_NAME=<name>
 
+   By default, ``vm-stop`` stops QEMU and swtpm from the host. To let the
+   guest shut down and flush its disk writes, run:
+
+   .. code-block:: console
+
+      # make -C testing vm-stop VM_NAME=<name> VM_STOP_GRACEFUL=1
+
+   A graceful stop requires an explicit name and working guest SSH.
+   It waits up to 60 seconds for QEMU to exit after requesting shutdown.
+   If the SSH request fails or the wait expires, the command returns an
+   error. Use the default stop if you need to terminate the VM from the host.
+
 6. Boot the stopped interactive VM using its saved disk and TPM:
 
    .. code-block:: console

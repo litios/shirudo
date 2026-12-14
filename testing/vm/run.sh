@@ -850,9 +850,17 @@ select_latest_run_dir()
 	RUN_DIR="${VMS_DIR}/${VM_NAME}"
 }
 
+qemu_process_matches()
+{
+	local pid="$1" cmdline
+
+	cmdline="$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline")" || return 1
+	[[ "$cmdline" == *"$QEMU_BIN"* && "$cmdline" == *"$RUN_DIR"* ]]
+}
+
 require_running_vm()
 {
-	local pid cmdline start_goal=vm
+	local pid start_goal=vm
 
 	select_named_run_dir
 	[[ ! -s "$RUN_DIR/qemu.args" ]] || start_goal=vm-start
@@ -864,9 +872,7 @@ require_running_vm()
 	if ! kill -0 "$pid" 2>/dev/null; then
 		die "VM '$VM_NAME' is not running; start it with 'make -C testing $start_goal VM_NAME=$VM_NAME'"
 	fi
-	cmdline="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
-	[[ "$cmdline" == *"$QEMU_BIN"* &&
-	   "$cmdline" == *"$RUN_DIR"* ]] ||
+	qemu_process_matches "$pid" ||
 		die "VM '$VM_NAME' has a stale or unrelated QEMU PID file"
 }
 
@@ -1011,9 +1017,33 @@ run_ssh()
 	exec ssh "${SSH_ARGS[@]}" root@127.0.0.1
 }
 
+graceful_stop_qemu()
+(
+	local pid _
+
+	require_running_vm
+	pid="$(<"$RUN_DIR/qemu.pid")"
+	check_host_dependencies ssh:openssh-client:openssh-clients \
+		timeout:coreutils:coreutils
+	read_ssh_access
+	ssh_options
+	log "requesting guest shutdown for VM '$VM_NAME'"
+	timeout 10 ssh "${SSH_ARGS[@]}" -o BatchMode=yes root@127.0.0.1 \
+		'systemctl poweroff' </dev/null ||
+		die "could not request guest shutdown for VM '$VM_NAME' over SSH"
+	for _ in {1..60}; do
+		qemu_process_matches "$pid" || break
+		sleep 1
+	done
+	if qemu_process_matches "$pid"; then
+		die "guest shutdown for VM '$VM_NAME' timed out after 60 seconds"
+	fi
+	rm -f -- "$RUN_DIR/qemu.pid"
+)
+
 stop_named_state()
 {
-	local pidfile unit_file vm_dir
+	local graceful="${1:-0}" pidfile unit_file vm_dir
 
 	[[ -n "$VM_NAME_REQUEST" ]] ||
 		die "VM_NAME is required for named VM stop/cleanup"
@@ -1023,6 +1053,7 @@ stop_named_state()
 	[[ -d "$vm_dir" ]] ||
 		die "VM_NAME '$VM_NAME_REQUEST' has no state directory under $VMS_DIR"
 	collect_coverage "$vm_dir"
+	[[ "$graceful" == 0 ]] || graceful_stop_qemu
 	while IFS= read -r -d '' unit_file; do
 		stop_user_unit_file "$unit_file"
 	done < <(find "$vm_dir" -type f \( -name qemu.unit -o -name swtpm.unit \) -print0)
@@ -1048,10 +1079,16 @@ stop_all_state()
 
 stop_state()
 {
+	local graceful="${VM_STOP_GRACEFUL:-0}"
+
 	[[ -n "$VM_ROOT" && "$VM_ROOT" != "/" ]] ||
 		die "refusing to stop unsafe VM root '$VM_ROOT'"
+	[[ "$graceful" == 0 || "$graceful" == 1 ]] ||
+		die "VM_STOP_GRACEFUL must be 0 or 1"
+	[[ "$graceful" == 0 || -n "$VM_NAME_REQUEST" ]] ||
+		die "VM_NAME is required for a graceful VM stop"
 	if [[ -n "$VM_NAME_REQUEST" ]]; then
-		stop_named_state
+		stop_named_state "$graceful"
 		log "stopped VM: $VM_NAME_REQUEST (state preserved)"
 	else
 		stop_all_state

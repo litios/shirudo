@@ -839,6 +839,61 @@ test_expect_success 'named vm-stop preserves the selected VM state' '
 	test -e "$root/logs/one/sentinel"
 '
 
+test_expect_success 'vm-stop validates the graceful shutdown option' '
+	root="$WORK/stop-option" &&
+	mkdir -p "$root/vms/one" &&
+	printf "123\n" >"$root/vms/one/qemu.pid" &&
+	! VM_STOP_GRACEFUL=1 VM_NAME= TEST_VM_WORK_DIR="$root" "$RUNNER" --stop \
+		>"$WORK/stop-unnamed.out" 2>&1 &&
+	grep -q "VM_NAME is required for a graceful VM stop" "$WORK/stop-unnamed.out" &&
+	! VM_STOP_GRACEFUL=yes VM_NAME=one TEST_VM_WORK_DIR="$root" "$RUNNER" --stop \
+		>"$WORK/stop-invalid.out" 2>&1 &&
+	grep -q "VM_STOP_GRACEFUL must be 0 or 1" "$WORK/stop-invalid.out" &&
+	test "$(cat "$root/vms/one/qemu.pid")" = 123
+'
+
+test_expect_success 'graceful vm-stop leaves the VM running if the shutdown request fails' '
+	root="$WORK/stop-graceful" &&
+	state="$root/vms/one" &&
+	bin="$root/bin" &&
+	mkdir -p "$state/ssh" "$state/tpm" "$bin" &&
+	printf "22000\n" >"$state/ssh.port" &&
+	touch "$state/ssh/id_ed25519" &&
+	printf disk >"$state/rootfs.qcow2" &&
+	printf "invalid\n" >"$state/tpm/swtpm.pid" &&
+	cat >"$bin/qemu-test" <<-\EOF &&
+	#!/bin/sh
+	while :; do sleep 0.1; done
+	EOF
+	cat >"$bin/ssh" <<-\EOF &&
+	#!/bin/sh
+	for arg do :; done
+	[ "$arg" = "systemctl poweroff" ] || exit 2
+	[ "${FAIL_SHUTDOWN:-0}" = 0 ] || exit 1
+	kill "$STOP_QEMU_PID"
+	EOF
+	chmod +x "$bin/qemu-test" "$bin/ssh" &&
+	(
+		"$bin/qemu-test" "$state" &
+		pid=$!
+		trap "kill $pid 2>/dev/null || :; wait $pid 2>/dev/null || :" EXIT
+		printf "%s\n" "$pid" >"$state/qemu.pid" &&
+		export PATH="$bin:$PATH" TEST_VM_QEMU="$bin/qemu-test" \
+			VM_STOP_GRACEFUL=1 VM_NAME=one TEST_VM_WORK_DIR="$root" \
+			STOP_QEMU_PID="$pid" &&
+		! FAIL_SHUTDOWN=1 "$RUNNER" --stop >"$WORK/stop-failed.out" 2>&1 &&
+		grep -q "could not request guest shutdown" "$WORK/stop-failed.out" &&
+		kill -0 "$pid" &&
+		test -e "$state/qemu.pid" &&
+		test -e "$state/tpm/swtpm.pid" &&
+		"$RUNNER" --stop &&
+		! kill -0 "$pid" 2>/dev/null &&
+		test ! -e "$state/qemu.pid" &&
+		test ! -e "$state/tpm/swtpm.pid" &&
+		test "$(cat "$state/rootfs.qcow2")" = disk
+	)
+'
+
 test_expect_success 'unnamed vm-stop stops all VMs and preserves state' '
 	root="$WORK/all-stop" &&
 	mkdir -p "$root/vms/one" "$root/vms/two" "$root/logs/one" \

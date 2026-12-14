@@ -472,7 +472,7 @@ Boot the interactive test VM, log in, stop it and start it again:
 
    $ make -C testing vm VM_NAME=dev
    $ make -C testing vm-ssh VM_NAME=dev
-   $ make -C testing vm-stop VM_NAME=dev
+   $ make -C testing vm-stop VM_NAME=dev VM_STOP_GRACEFUL=1
    $ make -C testing vm-start VM_NAME=dev
 
 Run the fuzz targets for a minute each, or under AFL++ for ten minutes

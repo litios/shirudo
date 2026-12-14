@@ -649,7 +649,8 @@ them.
 
       operator$ make -C testing vm-stop VM_NAME=quickstart
 
-   The VM's disk, TPM state and logs stay under
+   Add ``VM_STOP_GRACEFUL=1`` to give the guest time to flush pending
+   writes before it powers off. The VM's disk, TPM state and logs stay under
    ``build/test-vm/vms/quickstart``. To boot that disk and TPM again:
 
    .. code-block:: console

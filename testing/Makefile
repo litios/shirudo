@@ -386,6 +386,7 @@ vm-start:
 
 vm-stop:
 	$(Q)VM_NAME="$(VM_NAME)" \
+		VM_STOP_GRACEFUL="$(VM_STOP_GRACEFUL)" \
 		TEST_VM_WORK_DIR="$(TEST_VM_WORK_DIR)" $(ROOT)/testing/vm/run.sh --stop
 
 vm-clean:
@@ -470,6 +471,7 @@ help:
 	  '  make -C testing fuzz [FUZZ_SECONDS=60] [FUZZ_CORPUS=<dir>] [FUZZERS=<target>...]' \
 	  '  make -C testing afl [AFL_SECONDS=600] [FUZZ_CORPUS=<dir>] [FUZZERS=<target>...]' \
 	  '  make -C testing vm, vm-console, vm-ssh, vm-enroll, vm-sbom, vm-start, vm-stop, or vm-clean' \
+	  '  make -C testing vm-stop VM_NAME=<name> VM_STOP_GRACEFUL=1' \
 	  '  VM_KERNEL=bpf-next (default) selects the pinned CI kernel artifact,' \
 	  '  fetched when artifacts/bpf-next-kernel-debs has none' \
 	  '  make -C testing bundle or test-helpers' \

@@ -215,6 +215,7 @@ make -C testing vm VM_NAME=<name> [KERNEL=<kernel>]
 make -C testing vm-ssh VM_NAME=<name>
 make -C testing vm-console VM_NAME=<name>
 make -C testing vm-stop VM_NAME=<name>
+make -C testing vm-stop VM_NAME=<name> VM_STOP_GRACEFUL=1
 make -C testing vm-start VM_NAME=<name>
 make -C testing vm-clean VM_NAME=<name>
 ```
@@ -223,6 +224,9 @@ make -C testing vm-clean VM_NAME=<name>
 image, the original kernel and initrd, and the host bundle at the paths used
 for the first boot. `make -C testing clean` removes the bundle.
 Wait for `vm-start` to finish before stopping or cleaning that VM.
+With `VM_STOP_GRACEFUL=1`, `vm-stop` requests guest shutdown over SSH
+and waits for QEMU to exit. If that request fails or QEMU is still running
+after 60 seconds, the command returns an error.
 
 Adding `VM_SSH_COMMAND='<command>'` to `vm-ssh` runs one command in the
 guest and returns. In the guest, `shirudo-runtime` is the runtime the
